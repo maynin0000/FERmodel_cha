@@ -1,0 +1,55 @@
+project_name: FER_Model_cha
+seed: 42
+
+data:
+  train_csv: data/train.csv
+  val_csv: data/val.csv
+  image_root: data/images
+  input_size: 64
+  use_rgb: true
+  mean: [0.5, 0.5, 0.5]
+  std: [0.5, 0.5, 0.5]
+
+labels:
+  class_names:
+    - positive
+    - neutral
+    - surprise
+    - negative
+  unknown_class: unknown
+  remap:
+    happy: positive
+    neutral: neutral
+    surprise: surprise
+    angry: negative
+    sad: negative
+    sadness: negative
+    disgust: negative
+    fear: negative
+
+model:
+  backbone: mobilenet_v3_small
+  pretrained: true
+  dropout: 0.2
+
+train:
+  epochs: 20
+  batch_size: 64
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  num_workers: 2
+  neutral_weight: 1.2
+  output_dir: outputs
+
+export:
+  checkpoint: outputs/best.pt
+  onnx_path: outputs/fer_model.onnx
+  opset: 17
+
+runtime_policy:
+  ema_alpha: 0.45
+  unknown_threshold: 0.45
+  negative_threshold: 0.70
+  trigger_window: 15
+  trigger_min_hits: 10
+  trigger_min_confidence: 0.70
