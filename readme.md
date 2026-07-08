@@ -57,6 +57,74 @@ unknown   = low confidence 또는 얼굴 품질 낮음
 11. smoothing + trigger 정책 조정
 ```
 
+## 현재 Kaggle 이미지 데이터 사용 방법
+
+현재 Kaggle FER 이미지 폴더 구조는 원본으로 유지합니다.
+
+```text
+data/images/
+├── train/
+│   ├── angry/
+│   ├── disgust/
+│   ├── fear/
+│   ├── happy/
+│   ├── neutral/
+│   ├── sad/
+│   └── surprise/
+└── test/
+    ├── angry/
+    ├── disgust/
+    ├── fear/
+    ├── happy/
+    ├── neutral/
+    ├── sad/
+    └── surprise/
+```
+
+학습에는 원본 이미지를 바로 쓰지 않고, `prepare_dataset.py`로 전처리한 결과를 사용합니다.
+
+```text
+data/processed_images/
+├── train/
+│   ├── positive/
+│   ├── neutral/
+│   ├── surprise/
+│   └── negative/
+└── val/
+    ├── positive/
+    ├── neutral/
+    ├── surprise/
+    └── negative/
+```
+
+CSV는 `relative_path,label` 형식입니다.
+
+```csv
+relative_path,label
+train/positive/Training_0001.jpg,positive
+train/negative/Training_0002.jpg,negative
+val/neutral/PrivateTest_0001.jpg,neutral
+```
+
+전처리 실행:
+
+```bash
+python scripts/prepare_dataset.py --config configs/default.yaml
+```
+
+학습 실행:
+
+```bash
+python scripts/train.py --config configs/default.yaml
+```
+
+ONNX 변환:
+
+```bash
+python scripts/export_onnx.py --config configs/default.yaml
+python scripts/validate_onnx.py --config configs/default.yaml
+```
+
 ## 디렉토리 구조
 
 ```text

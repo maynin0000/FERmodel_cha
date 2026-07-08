@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import argparse
+import os
+import sys
+from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 import torch
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
+os.chdir(PROJECT_ROOT)
 
 from fer_model.config import load_config
 from fer_model.model import build_model

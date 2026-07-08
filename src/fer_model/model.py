@@ -8,7 +8,7 @@ def build_model(backbone: str, num_classes: int, pretrained: bool = True, dropou
     if backbone == "mobilenet_v3_small":
         weights = models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
         model = models.mobilenet_v3_small(weights=weights)
-        in_features = model.classifier[-1].in_features
+        in_features = model.classifier[0].in_features
         model.classifier = nn.Sequential(
             nn.Linear(in_features, 256),
             nn.Hardswish(inplace=True),

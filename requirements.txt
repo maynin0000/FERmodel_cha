@@ -3,9 +3,11 @@ torchvision
 numpy
 Pillow
 opencv-python
+mediapipe
 scikit-learn
 PyYAML
 tqdm
 onnx
 onnxruntime
 onnxconverter-common
+onnxscript

@@ -4,11 +4,17 @@ seed: 42
 data:
   train_csv: data/train.csv
   val_csv: data/val.csv
-  image_root: data/images
+  image_root: data/processed_images
+  raw_image_root: data/images
+  processed_image_root: data/processed_images
   input_size: 64
   use_rgb: true
   mean: [0.5, 0.5, 0.5]
   std: [0.5, 0.5, 0.5]
+  preprocessing:
+    padding_ratio: 0.20
+    fallback_to_resize: true
+    supported_extensions: [".jpg", ".jpeg", ".png", ".bmp"]
 
 labels:
   class_names:
@@ -19,6 +25,7 @@ labels:
   unknown_class: unknown
   remap:
     happy: positive
+    positive: positive
     neutral: neutral
     surprise: surprise
     angry: negative
@@ -26,6 +33,7 @@ labels:
     sadness: negative
     disgust: negative
     fear: negative
+    negative: negative
 
 model:
   backbone: mobilenet_v3_small
@@ -44,7 +52,7 @@ train:
 export:
   checkpoint: outputs/best.pt
   onnx_path: outputs/fer_model.onnx
-  opset: 17
+  opset: 18
 
 runtime_policy:
   ema_alpha: 0.45
