@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import math
+import shutil
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -17,6 +20,13 @@ class FaceLandmarks:
     left_eye: tuple[float, float]
     right_eye: tuple[float, float]
     face_box: tuple[float, float, float, float]  # x, y, w, h
+
+
+@dataclass(frozen=True)
+class ProcessedFace:
+    image: np.ndarray
+    detected: bool
+    face_box: tuple[float, float, float, float] | None = None
 
 
 def rotate_image(image: np.ndarray, center: tuple[float, float], angle_degrees: float) -> np.ndarray:
@@ -69,50 +79,150 @@ class MediaPipeFaceAligner:
         input_size: int,
         padding_ratio: float = 0.20,
         min_detection_confidence: float = 0.5,
+        min_tracking_confidence: float = 0.5,
         fallback_to_resize: bool = True,
+        static_image_mode: bool = True,
     ) -> None:
         self.input_size = input_size
         self.padding_ratio = padding_ratio
         self.fallback_to_resize = fallback_to_resize
+        self.face_detection = None
+        self.haar_detector = self._build_haar_detector()
         if mp is None or not hasattr(mp, "solutions") or not hasattr(mp.solutions, "face_mesh"):
             self.face_mesh = None
+            print("WARNING: MediaPipe solutions API is unavailable. Falling back to OpenCV Haar face detector.")
         else:
-            self.face_mesh = mp.solutions.face_mesh.FaceMesh(
-                static_image_mode=True,
-                max_num_faces=1,
-                refine_landmarks=True,
-                min_detection_confidence=min_detection_confidence,
-            )
+            try:
+                self.face_mesh = mp.solutions.face_mesh.FaceMesh(
+                    static_image_mode=static_image_mode,
+                    max_num_faces=1,
+                    refine_landmarks=True,
+                    min_detection_confidence=min_detection_confidence,
+                    min_tracking_confidence=min_tracking_confidence,
+                )
+            except Exception as exc:
+                self.face_mesh = None
+                print(f"WARNING: MediaPipe FaceMesh failed to initialize: {exc}")
+
+            if hasattr(mp.solutions, "face_detection"):
+                try:
+                    self.face_detection = mp.solutions.face_detection.FaceDetection(
+                        model_selection=0,
+                        min_detection_confidence=min_detection_confidence,
+                    )
+                except Exception as exc:
+                    self.face_detection = None
+                    print(f"WARNING: MediaPipe FaceDetection failed to initialize: {exc}")
 
     def close(self) -> None:
         if self.face_mesh is not None:
             self.face_mesh.close()
+        if self.face_detection is not None:
+            self.face_detection.close()
 
     def process(self, image_bgr: np.ndarray) -> np.ndarray | None:
+        result = self.process_with_status(image_bgr)
+        if result is None:
+            return None
+        return result.image
+
+    def process_with_status(self, image_bgr: np.ndarray) -> ProcessedFace | None:
         if image_bgr is None or image_bgr.size == 0:
             return None
         if self.face_mesh is None:
+            detected = self._detect_face_box_cv2(image_bgr)
+            if detected is not None:
+                return ProcessedFace(
+                    image=cv2.resize(
+                        crop_face(image_bgr, detected, padding_ratio=self.padding_ratio),
+                        (self.input_size, self.input_size),
+                        interpolation=cv2.INTER_AREA,
+                    ),
+                    detected=True,
+                    face_box=detected,
+                )
             return self._fallback(image_bgr)
 
         image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+        image_rgb.flags.writeable = False
         result = self.face_mesh.process(image_rgb)
+        image_rgb.flags.writeable = True
         if not result.multi_face_landmarks:
+            detected = self._detect_face_box(image_rgb, image_bgr.shape[1], image_bgr.shape[0])
+            if detected is None:
+                detected = self._detect_face_box_cv2(image_bgr)
+            if detected is not None:
+                return ProcessedFace(
+                    image=cv2.resize(
+                        crop_face(image_bgr, detected, padding_ratio=self.padding_ratio),
+                        (self.input_size, self.input_size),
+                        interpolation=cv2.INTER_AREA,
+                    ),
+                    detected=True,
+                    face_box=detected,
+                )
             return self._fallback(image_bgr)
 
         h, w = image_bgr.shape[:2]
         landmarks = result.multi_face_landmarks[0].landmark
         face_landmarks = self._to_face_landmarks(landmarks, w, h)
-        return preprocess_aligned_face(
-            image_bgr,
-            face_landmarks,
-            input_size=self.input_size,
-            padding_ratio=self.padding_ratio,
+        return ProcessedFace(
+            image=preprocess_aligned_face(
+                image_bgr,
+                face_landmarks,
+                input_size=self.input_size,
+                padding_ratio=self.padding_ratio,
+            ),
+            detected=True,
+            face_box=face_landmarks.face_box,
         )
 
-    def _fallback(self, image_bgr: np.ndarray) -> np.ndarray | None:
+    def _fallback(self, image_bgr: np.ndarray) -> ProcessedFace | None:
         if not self.fallback_to_resize:
             return None
-        return cv2.resize(image_bgr, (self.input_size, self.input_size), interpolation=cv2.INTER_AREA)
+        return ProcessedFace(
+            image=cv2.resize(image_bgr, (self.input_size, self.input_size), interpolation=cv2.INTER_AREA),
+            detected=False,
+            face_box=None,
+        )
+
+    @staticmethod
+    def _build_haar_detector():
+        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        ascii_path = Path(tempfile.gettempdir()) / "fer_model_haarcascade_frontalface_default.xml"
+        if not ascii_path.exists():
+            shutil.copyfile(cascade_path, ascii_path)
+        detector = cv2.CascadeClassifier(str(ascii_path))
+        return None if detector.empty() else detector
+
+    def _detect_face_box_cv2(self, image_bgr: np.ndarray) -> tuple[float, float, float, float] | None:
+        if self.haar_detector is None:
+            return None
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        faces = self.haar_detector.detectMultiScale(
+            gray,
+            scaleFactor=1.1,
+            minNeighbors=5,
+            minSize=(60, 60),
+        )
+        if len(faces) == 0:
+            return None
+        x, y, w, h = max(faces, key=lambda box: box[2] * box[3])
+        return float(x), float(y), float(w), float(h)
+
+    def _detect_face_box(self, image_rgb: np.ndarray, width: int, height: int) -> tuple[float, float, float, float] | None:
+        if self.face_detection is None:
+            return None
+        result = self.face_detection.process(image_rgb)
+        if not result.detections:
+            return None
+        detection = max(result.detections, key=lambda item: item.score[0] if item.score else 0.0)
+        box = detection.location_data.relative_bounding_box
+        x = float(np.clip(box.xmin * width, 0, width - 1))
+        y = float(np.clip(box.ymin * height, 0, height - 1))
+        w = float(np.clip(box.width * width, 1, width - x))
+        h = float(np.clip(box.height * height, 1, height - y))
+        return x, y, w, h
 
     @staticmethod
     def _point(landmarks, indices: list[int], width: int, height: int) -> tuple[float, float]:

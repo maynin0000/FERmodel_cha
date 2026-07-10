@@ -13,7 +13,7 @@ data:
   std: [0.5, 0.5, 0.5]
   preprocessing:
     padding_ratio: 0.20
-    fallback_to_resize: true
+    fallback_to_resize: false
     supported_extensions: [".jpg", ".jpeg", ".png", ".bmp"]
 
 labels:
@@ -41,12 +41,18 @@ model:
   dropout: 0.2
 
 train:
-  epochs: 20
+  epochs: 30
   batch_size: 64
   learning_rate: 0.0003
   weight_decay: 0.0001
   num_workers: 2
-  neutral_weight: 1.2
+  class_weight_mode: sqrt_balanced
+  class_weights: null
+  balanced_sampler: false
+  loss_type: cross_entropy
+  focal_gamma: 2.0
+  label_smoothing: 0.03
+  neutral_weight: 1.0
   output_dir: outputs
 
 export:
@@ -54,10 +60,16 @@ export:
   onnx_path: outputs/fer_model.onnx
   opset: 18
 
+eval:
+  report_path: outputs/eval_report.json
+  confusion_matrix_path: outputs/confusion_matrix.csv
+  misclassified_path: outputs/misclassified.csv
+  hard_error_top_n: 500
+
 runtime_policy:
   ema_alpha: 0.45
   unknown_threshold: 0.45
   negative_threshold: 0.70
   trigger_window: 15
-  trigger_min_hits: 10
-  trigger_min_confidence: 0.70
+  trigger_min_hits: 5
+  trigger_min_confidence: 0.50

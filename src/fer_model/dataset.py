@@ -67,3 +67,11 @@ class ExpressionCsvDataset(Dataset):
         path, label = self.samples[index]
         image = Image.open(path).convert("RGB")
         return self.transform(image), label
+
+    @property
+    def labels(self) -> list[int]:
+        return [label for _, label in self.samples]
+
+    @property
+    def paths(self) -> list[Path]:
+        return [path for path, _ in self.samples]
